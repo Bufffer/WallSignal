@@ -1,0 +1,320 @@
+# WallSignal Default Configuration
+# ================================
+
+system:
+  name: "WallSignal"
+  version: "1.0.0"
+  log_level: "INFO"
+  device: "cpu"  # cuda, cpu, mps (Intel Iris uses cpu)
+  seed: 42
+
+# =====================
+# Camera Configuration
+# =====================
+camera:
+  enabled: true
+  device_id: 0
+  resolution:
+    width: 1280
+    height: 720
+  fps: 30
+  format: "RGB"
+  flip_horizontal: false
+  
+  # Pose estimation settings
+  pose:
+    model: "yolov8n-pose"  # yolov8n-pose (fastest), yolov8s-pose, yolov8m-pose, yolov8l-pose, yolov8x-pose
+    confidence_threshold: 0.5
+    iou_threshold: 0.45
+    max_detections: 5
+    track_persons: true
+    
+  # Keypoint configuration (COCO format)
+  keypoints:
+    names:
+      - "nose"
+      - "left_eye"
+      - "right_eye"
+      - "left_ear"
+      - "right_ear"
+      - "left_shoulder"
+      - "right_shoulder"
+      - "left_elbow"
+      - "right_elbow"
+      - "left_wrist"
+      - "right_wrist"
+      - "left_hip"
+      - "right_hip"
+      - "left_knee"
+      - "right_knee"
+      - "left_ankle"
+      - "right_ankle"
+    skeleton:
+      - [0, 1]   # nose - left_eye
+      - [0, 2]   # nose - right_eye
+      - [1, 3]   # left_eye - left_ear
+      - [2, 4]   # right_eye - right_ear
+      - [5, 6]   # shoulders
+      - [5, 7]   # left_shoulder - left_elbow
+      - [7, 9]   # left_elbow - left_wrist
+      - [6, 8]   # right_shoulder - right_elbow
+      - [8, 10]  # right_elbow - right_wrist
+      - [5, 11]  # left_shoulder - left_hip
+      - [6, 12]  # right_shoulder - right_hip
+      - [11, 12] # hips
+      - [11, 13] # left_hip - left_knee
+      - [13, 15] # left_knee - left_ankle
+      - [12, 14] # right_hip - right_knee
+      - [14, 16] # right_knee - right_ankle
+
+# =====================
+# WiFi CSI Configuration
+# =====================
+wifi:
+  enabled: true
+  
+  # ESP32 Serial Connection
+  esp32:
+    port: "COM3"  # Windows: COM3, Linux: /dev/ttyUSB0
+    baud_rate: 921600
+    timeout: 1.0
+    
+  # CSI Data Parameters
+  csi:
+    subcarriers: 52  # Number of OFDM subcarriers
+    sample_rate: 100  # Samples per second
+    window_size: 100  # Samples per inference window
+    stride: 10  # Window stride for sliding window
+    
+  # Signal Processing
+  preprocessing:
+    remove_null_subcarriers: true
+    apply_butterworth_filter: true
+    filter_order: 4
+    low_cutoff: 0.5  # Hz
+    high_cutoff: 20.0  # Hz
+    normalize: true
+    remove_outliers: true
+    outlier_threshold: 3.0  # Standard deviations
+    
+  # Feature Extraction
+  features:
+    use_amplitude: true
+    use_phase: true
+    use_doppler: true
+    pca_components: 50  # 0 to disable PCA
+    
+# =====================
+# WiFi Sensing Model
+# =====================
+wifi_model:
+  architecture: "cnn_lstm"  # cnn_lstm, transformer, cnn_bilstm
+  
+  # CNN Feature Extractor
+  cnn:
+    channels: [64, 128, 256]
+    kernel_sizes: [3, 3, 3]
+    strides: [1, 1, 1]
+    pool_sizes: [2, 2, 2]
+    dropout: 0.3
+    batch_norm: true
+    
+  # Temporal Model
+  lstm:
+    hidden_size: 256
+    num_layers: 2
+    bidirectional: true
+    dropout: 0.3
+    
+  # Output Heads
+  heads:
+    presence:
+      enabled: true
+      num_classes: 2  # present, absent
+    position:
+      enabled: true
+      grid_size: [8, 8]  # Position heatmap resolution
+    activity:
+      enabled: true
+      num_classes: 4  # standing, sitting, walking, idle
+
+# =====================
+# Fusion Module
+# =====================
+fusion:
+  enabled: true
+  strategy: "teacher_student"  # teacher_student, feature_fusion, late_fusion
+  
+  # Teacher-Student Learning
+  teacher_student:
+    teacher: "camera"
+    student: "wifi"
+    temperature: 3.0
+    alpha: 0.5  # Balance between soft and hard labels
+    
+  # Feature Fusion
+  feature_fusion:
+    method: "attention"  # concat, attention, gated
+    attention_heads: 8
+    fusion_dim: 512
+    
+  # Temporal Alignment
+  temporal:
+    max_offset_ms: 100
+    sync_method: "timestamp"  # timestamp, cross_correlation
+    
+# =====================
+# Training Configuration
+# =====================
+training:
+  # General
+  epochs: 100
+  batch_size: 32
+  num_workers: 4
+  
+  # Optimizer
+  optimizer:
+    name: "adamw"
+    lr: 0.001
+    weight_decay: 0.01
+    betas: [0.9, 0.999]
+    
+  # Learning Rate Scheduler
+  scheduler:
+    name: "cosine"  # step, cosine, plateau
+    warmup_epochs: 5
+    min_lr: 0.00001
+    
+  # Loss Functions
+  losses:
+    presence_weight: 1.0
+    position_weight: 1.0
+    activity_weight: 0.5
+    consistency_weight: 0.5  # Cross-modal consistency
+    distillation_weight: 0.3  # Teacher-student
+    
+  # Regularization
+  augmentation:
+    time_shift: true
+    time_shift_range: [-10, 10]
+    amplitude_scale: true
+    amplitude_scale_range: [0.8, 1.2]
+    add_noise: true
+    noise_std: 0.05
+    
+  # Validation
+  validation:
+    frequency: 1  # Every N epochs
+    metric: "f1_score"  # accuracy, f1_score, auc
+    
+  # Checkpointing
+  checkpoint:
+    save_best: true
+    save_last: true
+    save_frequency: 10
+    
+# =====================
+# Data Collection
+# =====================
+data:
+  # Storage
+  output_dir: "data/collected"
+  format: "hdf5"  # hdf5, npz, csv
+  
+  # Synchronization
+  sync:
+    enabled: true
+    tolerance_ms: 50
+    use_ntp: false
+    
+  # Recording Scenarios
+  scenarios:
+    - name: "line_of_sight"
+      description: "Camera and WiFi can observe subject"
+      camera_enabled: true
+      wifi_enabled: true
+      
+    - name: "through_wall"
+      description: "WiFi only, subject behind wall"
+      camera_enabled: false
+      wifi_enabled: true
+      
+    - name: "camera_only"
+      description: "Camera only, for validation"
+      camera_enabled: true
+      wifi_enabled: false
+      
+  # Labels
+  activities:
+    - "standing"
+    - "sitting"
+    - "walking"
+    - "idle"
+    - "exercising"
+    - "lying_down"
+
+# =====================
+# Visualization
+# =====================
+visualization:
+  enabled: true
+  
+  # Display
+  window:
+    width: 1600
+    height: 900
+    fullscreen: false
+    
+  # Views
+  views:
+    camera:
+      enabled: true
+      show_skeleton: true
+      show_keypoints: true
+      show_confidence: true
+      skeleton_color: [0, 255, 0]  # BGR
+      keypoint_color: [255, 0, 0]  # BGR
+      line_thickness: 2
+      point_radius: 5
+      
+    wifi_heatmap:
+      enabled: true
+      colormap: "jet"
+      interpolation: "bicubic"
+      show_grid: true
+      opacity: 0.7
+      
+    hybrid:
+      enabled: true
+      blend_mode: "overlay"
+      wifi_skeleton_color: [255, 165, 0]  # Orange for WiFi-estimated skeleton
+      
+    metrics:
+      enabled: true
+      show_fps: true
+      show_presence: true
+      show_activity: true
+      show_confidence: true
+      
+  # Recording
+  recording:
+    enabled: false
+    output_dir: "recordings"
+    format: "mp4"
+    fps: 30
+    codec: "mp4v"
+
+# =====================
+# Logging & Metrics
+# =====================
+logging:
+  console_level: "INFO"
+  file_level: "DEBUG"
+  log_dir: "logs"
+  
+metrics:
+  enabled: true
+  log_frequency: 100  # Log every N frames
+  tensorboard: true
+  wandb: false
+  wandb_project: "wallsignal"
